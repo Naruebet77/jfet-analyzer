@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JFET Analyzer Web App</title>
+  <style>
+    :root { --bg:#f6f8fb; --card:#fff; --line:#d9e1ea; --text:#1f2a37; --muted:#5f6b7a; --ok:#166534; --warn:#9a6700; --err:#b42318; --accent:#0b5fff; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    h1 { margin: 0 0 6px; font-size: 28px; }
+    .sub { color: var(--muted); margin-bottom: 18px; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    .card h2 { margin:0 0 12px; font-size:20px; }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+    label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+    input { width:100%; padding:10px 10px; border:1px solid #cfd8e3; border-radius:8px; font-size:14px; background:#fff; }
+    input:focus { outline:2px solid #dbe8ff; border-color:#8bb0ff; }
+    .actions { margin-top:12px; }
+    button { background:var(--accent); color:#fff; border:0; padding:10px 14px; border-radius:8px; font-size:14px; cursor:pointer; }
+    button:hover { filter: brightness(0.96); }
+    .note { margin-top:10px; font-size:12px; color:var(--muted); line-height:1.45; }
+    .msg { margin-top:12px; padding:10px 12px; border-radius:8px; font-size:14px; white-space:pre-wrap; }
+    .msg.err { background:#fdeceb; color:var(--err); border:1px solid #f7c9c5; }
+    .msg.warn { background:#fff8db; color:#7a5200; border:1px solid #f2df8a; }
+    .msg.ok { background:#ecfdf3; color:var(--ok); border:1px solid #bfe6cc; }
+    table { width:100%; border-collapse: collapse; margin-top:10px; font-size:14px; }
+    th, td { border-bottom:1px solid #e6ebf1; padding:8px 6px; text-align:right; }
+    th { color:#374151; background:#fafbfd; }
+    th:first-child, td:first-child { text-align:left; }
+    .result-grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:8px; margin-top:10px; }
+    .kv { border:1px solid #e7ecf2; border-radius:8px; padding:8px 10px; background:#fbfcfe; }
+    .kv .k { font-size:12px; color:var(--muted); }
+    .kv .v { font-size:16px; margin-top:2px; }
+    img.plot { width:100%; max-width:100%; border:1px solid #e4e9ef; border-radius:8px; margin-top:10px; background:#fff; }
+    .span2 { grid-column: 1 / -1; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .span2 { grid-column:auto; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>JFET Analyzer (Web App)</h1>
+    <div class="sub">N-channel JFET DC analysis: Transfer Characteristic (Shockley) + Self-Bias Q-point. ใส่ค่าแบบ <code>ค่า+หน่วย</code> เช่น <code>8mA</code>, <code>-4V</code>, <code>2kOhm</code></div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Transfer Characteristic</h2>
+        <form method="post">
+          <input type="hidden" name="action" value="transfer" />
+          <div class="row">
+            <div><label>IDSS</label><input name="idss" value="{{ form.idss }}" /></div>
+            <div><label>VP (N-channel, negative)</label><input name="vp" value="{{ form.vp }}" /></div>
+            <div><label>VGS min</label><input name="vgs_min" value="{{ form.vgs_min }}" /></div>
+            <div><label>VGS max</label><input name="vgs_max" value="{{ form.vgs_max }}" /></div>
+            <div><label>Step</label><input name="step" value="{{ form.step }}" /></div>
+          </div>
+          <div class="actions"><button type="submit">คำนวณ Transfer + พล็อตกราฟ</button></div>
+          <div class="note">เงื่อนไข: <code>VP &lt; 0</code>, ช่วง VGS ต้องอยู่ใน <code>VP &lt;= VGS &lt;= 0</code> (ถ้านอกช่วงจะแสดง ERROR)</div>
+        </form>
+        {% if transfer_error %}
+          <div class="msg err">{{ transfer_error }}</div>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>Self-Bias Q-point</h2>
+        <form method="post">
+          <input type="hidden" name="action" value="self_bias" />
+          <div class="row">
+            <div><label>IDSS</label><input name="idss" value="{{ form.idss }}" /></div>
+            <div><label>VP</label><input name="vp" value="{{ form.vp }}" /></div>
+            <div><label>VDD</label><input name="vdd" value="{{ form.vdd }}" /></div>
+            <div><label>RD</label><input name="rd" value="{{ form.rd }}" /></div>
+            <div><label>RS</label><input name="rs" value="{{ form.rs }}" /></div>
+          </div>
+          <div class="actions"><button type="submit">คำนวณ Q-point</button></div>
+          <div class="note">ตรวจเงื่อนไข: <code>VDS &gt;= VGS - VP</code> (saturation) หากไม่ผ่านจะแสดง WARNING</div>
+        </form>
+        {% if bias_error %}
+          <div class="msg err">{{ bias_error }}</div>
+        {% endif %}
+      </div>
+
+      {% if transfer %}
+      <div class="card span2">
+        <h2>ผลลัพธ์ Transfer</h2>
+        <div class="note">{{ transfer.summary }}</div>
+        <img class="plot" src="data:image/png;base64,{{ transfer.plot_png }}" alt="Transfer curve plot" />
+        <table>
+          <thead><tr><th>VGS (V)</th><th>ID (mA)</th></tr></thead>
+          <tbody>
+            {% for row in transfer.rows %}
+            <tr><td>{{ row.vgs_v }}</td><td>{{ row.id_ma }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      {% if bias %}
+      <div class="card span2">
+        <h2>ผลลัพธ์ Self-Bias</h2>
+        <div class="msg {{ 'ok' if bias.status == 'Valid' else 'warn' }}">{{ bias.message }}</div>
+        <div class="result-grid">
+          <div class="kv"><div class="k">Status</div><div class="v">{{ bias.status }}</div></div>
+          <div class="kv"><div class="k">Check</div><div class="v">{{ bias.check }}</div></div>
+          <div class="kv"><div class="k">IDQ</div><div class="v">{{ bias.idq }}</div></div>
+          <div class="kv"><div class="k">VGSQ</div><div class="v">{{ bias.vgsq }}</div></div>
+          <div class="kv"><div class="k">VDSQ</div><div class="v">{{ bias.vdsq }}</div></div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>
