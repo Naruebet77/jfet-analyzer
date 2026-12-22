@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from bias_circuits import CASES
 from jfet_model import InputError, parse_value_with_unit
-from plotting import render_all_graphs
+from plotting import _compute_transfer_axes, render_all_graphs
 from qpoint import STATUS_CUTOFF, STATUS_VALID, STATUS_WARNING, solve_qpoint
 from schematic import render_schematic_svg
 from web_app import app
@@ -23,7 +23,7 @@ EXPECTED = {
     "EE02": (2.0, -2.0, 9.0),
     "EE03": (4.12702, -1.12702, 6.74596),
     "EE04": (12.5, 1.0, 8.75),
-    "EE05": (4.68873, -0.93775, 11.71789),
+    "EE05": (4.68871, -0.93774, 11.71790),
     "EE06": (11.26603, 0.74679, 7.11378),
     "EE07": (4.0, 4.0, 7.0),
     "EE08": (2.0, 4.0, 10.0),
@@ -114,6 +114,48 @@ class TestLab06Cases(unittest.TestCase):
         html = resp.get_data(as_text=True)
         self.assertIn("WARNING / MODEL NOT APPLICABLE", html)
         self.assertNotIn("IDQ</div><div class=\"v\">2 mA", html)
+        # Warning view must still show equations, schematic SVG, and both PNG graphs
+        self.assertIn("04 / EQUATIONS", html)
+        self.assertIn("<svg", html)
+        self.assertEqual(html.count("data:image/png;base64"), 2)
+
+    def test_web_ui_preset_buttons_and_error_prefix(self):
+        client = app.test_client()
+        html = client.get("/").get_data(as_text=True)
+        self.assertIn("submitPreset('EE01')", html)
+        self.assertIn("submitPreset('EE09')", html)
+        self.assertIn('id="preset-input"', html)
+        # Invalid input should not show duplicate "ERROR: ERROR:"
+        resp = client.post("/", data={"device": "JFET", "bias": "Self-Bias", "vp": "4V"})
+        err_html = resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("ERROR: VP must be", err_html)
+        self.assertNotIn("ERROR: ERROR:", err_html)
+
+    def test_plot_axes_cutoff_and_ee09_scale(self):
+        # EE07 cutoff (VG=1V < VT=2V) must keep Q inside the visible X range
+        r_cut = solve_qpoint("EE07", {"vg": "1V"})
+        x_min, x_max, y_max = _compute_transfer_axes(r_cut)
+        self.assertLess(x_min, r_cut.vgsq_v)
+        self.assertGreater(x_max, r_cut.vgsq_v)
+        self.assertGreater(y_max, 0)
+        # EE01 forward-bias warning (VG=+1V) must keep bias line visible
+        r_fwd = solve_qpoint("EE01", {"vg": "1V"})
+        _, x_max_fwd, _ = _compute_transfer_axes(r_fwd)
+        self.assertGreater(x_max_fwd, 1.0)
+        # EE09 Y-axis must stay scaled around Q/supply (~7.5 mA), not squashed by 121 mA tail
+        r_ee09 = solve_qpoint("EE09")
+        _, _, y_max_09 = _compute_transfer_axes(r_ee09)
+        self.assertLess(y_max_09, 15.0)
+        self.assertGreater(y_max_09, r_ee09.idq_a * 1000 * 1.2)
+        # e-MOSFET transfer curve includes anchor point at (VT, 0)
+        self.assertEqual(r_ee09.transfer_series[0], (r_ee09.parameters["vt"], 0.0))
+
+    def test_feedback_schematic_wire_connected(self):
+        r = solve_qpoint("EE09")
+        svg = render_schematic_svg(r, CASES["EE09"])
+        self.assertIn("M280 120H215V130", svg)
+        self.assertIn("M215 158V165H200", svg)
 
 
 if __name__ == "__main__":

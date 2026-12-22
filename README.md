@@ -3,6 +3,8 @@
 โปรเจกต์เดี่ยววิชา ENG29 2121 ต่อยอดจาก **Lab 05 (N-channel JFET DC Analyzer)** เป็น **Lab 06: FET Bias & Q-Point Analyzer**
 ครอบคลุม FET 3 ตระกูลและวงจรไบอัส 4 แบบ รวม **9 กรณี EE01–EE09** พร้อมกราฟวิศวกรรมและ Web UI ที่ออกแบบเอง
 
+- **Repository URL:** https://github.com/Naruebet77/jfet-analyzer
+
 ## สิ่งที่ระบบทำได้
 
 - **Device ครบ 3 ตระกูล:** JFET, d-MOSFET (Shockley `ID = IDSS(1 − VGS/VP)²`) และ e-MOSFET (Square-law `ID = K(VGS − VT)²`)
@@ -100,7 +102,7 @@ jfet-analyzer/
 │   ├── web_app.py         # Flask Web UI (Lab 06)
 │   └── templates/index.html
 └── tests/
-    └── test_lab06.py      # 9 automated tests
+    └── test_lab06.py      # 12 automated tests
 ```
 
 ## Validation

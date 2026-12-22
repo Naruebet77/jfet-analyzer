@@ -133,6 +133,10 @@ def transfer_points(
     if n < 2:
         raise InputError("ERROR: transfer sample count must be >= 2")
     points: list[tuple[float, float]] = []
+    if not uses_shockley(p):
+        assert p.vt_v is not None
+        if vgs_min_v <= p.vt_v <= vgs_max_v:
+            points.append((p.vt_v, 0.0))
     for i in range(n):
         vgs = vgs_min_v + (vgs_max_v - vgs_min_v) * i / (n - 1)
         if in_device_vgs_range(p, vgs):

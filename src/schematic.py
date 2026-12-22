@@ -47,8 +47,8 @@ def _device_symbol(kind: str) -> str:
         # N-channel JFET: gate PN junction arrow pointing INTO the channel
         return (
             f'<line x1="280" y1="130" x2="280" y2="205" stroke="{_WIRE}" stroke-width="3"/>'
-            f'<path d="M200 165H271" stroke="{_WIRE}" stroke-width="2.2" fill="none"/>'
-            f'<polygon points="272,165 262,160 262,170" fill="{_ACC}"/>'
+            f'<path d="M200 165H279" stroke="{_WIRE}" stroke-width="2.2" fill="none"/>'
+            f'<polygon points="279,165 267,159 267,171" fill="{_ACC}"/>'
             f'<text x="300" y="172" font-size="13" font-weight="700" fill="{_INK}">JFET (N)</text>'
         )
     # MOSFET: insulated gate plate separated from channel; body arrow inward (N-channel)
@@ -58,7 +58,8 @@ def _device_symbol(kind: str) -> str:
         f'<line x1="258" y1="138" x2="258" y2="192" stroke="{_WIRE}" stroke-width="3"/>'
         f'<path d="M200 165H258" stroke="{_WIRE}" stroke-width="2.2" fill="none"/>'
         f'<line x1="280" y1="130" x2="280" y2="205" stroke="{_WIRE}" stroke-width="3"{channel_style}/>'
-        f'<polygon points="269,190 279,185 279,195" fill="{_ACC}"/>'
+        f'<line x1="266" y1="190" x2="280" y2="190" stroke="{_WIRE}" stroke-width="1.8"/>'
+        f'<polygon points="266,190 276,185 276,195" fill="{_ACC}"/>'
         f'<text x="300" y="162" font-size="13" font-weight="700" fill="{_INK}">{label}</text>'
         f'<text x="300" y="178" font-size="10.5" fill="{_RES}">'
         f'{"solid channel" if kind == DEVICE_D_MOSFET else "dashed channel"}</text>'
@@ -100,11 +101,11 @@ def _bias_network(case: CaseSpec, p: dict[str, float]) -> str:
         )
     if case.bias == BIAS_FEEDBACK:
         return (
-            f'<path d="M280 125H215" stroke="{_WIRE}" stroke-width="2" fill="none"/>'
+            f'<path d="M280 120H215V130" stroke="{_WIRE}" stroke-width="2" fill="none"/>'
             + _resistor_v(215, 130, 12, 28)
             + f'<path d="M215 158V165H200" stroke="{_WIRE}" stroke-width="2" fill="none"/>'
-            + f'<text x="205" y="144" text-anchor="end" font-size="12" fill="{_RES}">RG</text>'
-            + f'<text x="205" y="190" text-anchor="end" font-size="10.5" fill="{_RES}">'
+            + f'<text x="203" y="141" text-anchor="end" font-size="12" fill="{_RES}">RG</text>'
+            + f'<text x="203" y="155" text-anchor="end" font-size="10.5" fill="{_RES}">'
             + escape(_fmt_ohm(p["rg"])) + '</text>'
         )
     return ""
@@ -150,12 +151,12 @@ def render_schematic_svg(result: QPointResult, case: CaseSpec) -> str:
   {rs_svg}
   {_bias_network(case, p)}
   {_device_symbol(case.device)}
-  <circle cx="280" cy="125" r="3.5" fill="{_NODE}"/>
+  <circle cx="280" cy="120" r="3.5" fill="{_NODE}"/>
   <circle cx="280" cy="205" r="3.5" fill="{_NODE}"/>
   <circle cx="200" cy="165" r="3.5" fill="{_NODE}"/>
   <text x="314" y="122" font-size="11" fill="{_ACC}">D · VD</text>
   <text x="314" y="212" font-size="11" fill="{_ACC}">S · VS</text>
-  <text x="165" y="187" font-size="11" fill="{_ACC}">G · VG</text>
+  <text x="155" y="187" font-size="11" fill="{_ACC}">G · VG</text>
   <text x="16" y="302" font-size="10.5" fill="{_RES}">N-channel DC · IG ≈ 0 · แรงดันอ้างกราวด์</text>
 </svg>'''
     return svg

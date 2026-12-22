@@ -35,33 +35,76 @@ def _to_base64(fig) -> str:
     return base64.b64encode(buf.read()).decode("ascii")
 
 
-def _max_y(result: QPointResult) -> float:
-    candidates = [v for _, v in result.transfer_series]
-    candidates += [v for _, v in result.bias_series]
-    if result.q_transfer:
-        candidates.append(result.q_transfer[1])
-    return max(candidates + [result.id_axis_max_a, 1e-4]) * 1.12
+def _compute_transfer_axes(result: QPointResult) -> tuple[float, float, float]:
+    """Choose readable (x_min, x_max, y_max_ma) covering curves, bias line, and Q."""
+    xs = [v for v, _ in result.transfer_series]
+    if xs:
+        x_min, x_max = min(xs), max(xs)
+    else:
+        x_min, x_max = -4.0, 4.0
+
+    # Ensure cutoff/warning Q-point or vertical bias line V_G0 stays inside the plot.
+    if result.r_eq_ohm <= 1e-9:
+        x_min = min(x_min, result.v_g0_v - 0.5)
+        x_max = max(x_max, result.v_g0_v + 0.5)
+    elif result.q_transfer:
+        x_min = min(x_min, result.q_transfer[0] - 0.5)
+        x_max = max(x_max, result.q_transfer[0] + 0.5)
+
+    # Also keep the x-intercept of sloped bias line visible if near the curve.
+    if result.r_eq_ohm > 1e-9 and result.bias == "Drain-to-Gate Feedback":
+        x_max = max(x_max, result.v_g0_v + 0.5)
+
+    if x_max <= x_min:
+        x_max = x_min + 1.0
+
+    vdd = result.parameters.get("vdd", 0.0)
+    r_total = result.parameters.get("rd", 0.0) + result.parameters.get("rs", 0.0)
+    id_supply_max_a = vdd / r_total if r_total > 0 else 0.0
+
+    # Prevent huge square-law tails (e.g., EE09 at VGS = 13 V -> 121 mA) from
+    # squashing the Q-point and bias line flat against the bottom axis.
+    idss_a = result.parameters.get("idss")
+    if idss_a is not None:
+        base_y_a = max(id_supply_max_a, idss_a)
+        if result.q_transfer:
+            base_y_a = max(base_y_a, result.q_transfer[1] * 1.25)
+        y_max_a = max(base_y_a * 1.15, 1e-4)
+    else:
+        # e-MOSFET: anchor Y-axis to supply limit and Q-point (or fixed-bias ID)
+        candidates = [id_supply_max_a * 1.25]
+        if result.q_transfer:
+            candidates.append(result.q_transfer[1] * 1.8)
+        if result.r_eq_ohm <= 1e-9 and result.bias_series:
+            # Fixed bias: vertical line meets curve inside viewport
+            vt = result.parameters.get("vt", 0.0)
+            k = result.parameters.get("k", 0.0)
+            if result.v_g0_v > vt:
+                candidates.append(k * (result.v_g0_v - vt) ** 2 * 1.35)
+        y_max_a = max(candidates + [1e-3])
+
+    return x_min, x_max, y_max_a * 1000.0
 
 
 def render_transfer_bias_png(result: QPointResult) -> str:
     fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
+    x_min, x_max, y_max = _compute_transfer_axes(result)
+
     if result.transfer_series:
-        xs = [v * 1.0 for v, _ in result.transfer_series]
+        xs = [v for v, _ in result.transfer_series]
         ys = [i * 1000 for _, i in result.transfer_series]
         ax.plot(xs, ys, color=_COLOR_TRANSFER, linewidth=2.4, label="Device Transfer")
-    if result.bias_series:
-        xs = [v for v, _ in result.bias_series]
-        ys = [i * 1000 for _, i in result.bias_series]
-        ax.plot(xs, ys, color=_COLOR_BIAS, linewidth=2.4, label="Circuit Bias Line")
 
-    y_max = _max_y(result) * 1000
-    ax.set_ylim(0, y_max)
-    if result.transfer_series:
-        x_min = min(v for v, _ in result.transfer_series)
-        x_max = max(v for v, _ in result.transfer_series)
+    # Draw bias line directly across the visible viewport so it never clips.
+    if result.r_eq_ohm <= 1e-9:
+        ax.plot([result.v_g0_v, result.v_g0_v], [0, y_max], color=_COLOR_BIAS, linewidth=2.4, label="Circuit Bias Line")
     else:
-        x_min, x_max = -4.0, 4.0
+        line_xs = [x_min, x_max]
+        line_ys = [((result.v_g0_v - x) / result.r_eq_ohm) * 1000.0 for x in line_xs]
+        ax.plot(line_xs, line_ys, color=_COLOR_BIAS, linewidth=2.4, label="Circuit Bias Line")
+
+    ax.set_ylim(0, y_max)
     ax.set_xlim(x_min, x_max)
 
     title = f"{result.case_id} · {result.device} · {result.bias}"

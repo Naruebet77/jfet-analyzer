@@ -68,10 +68,11 @@
     <h2>เลือกเคสอ้างอิง EE01–EE09 หรือเลือก Device + Bias</h2>
     <form id="analyzer" method="post">
       <input type="hidden" name="case" value="{{ case_id }}" />
+      <input type="hidden" id="preset-input" name="preset" value="" />
       <div class="presets">
         {% for c in cases %}
-          <button type="submit" class="preset {{ 'active' if c.id == case_id else '' }}"
-                  name="preset" value="{{ c.id }}" onclick="submitCase()">{{ c.id }}</button>
+          <button type="button" class="preset {{ 'active' if c.id == case_id else '' }}"
+                  onclick="submitPreset('{{ c.id }}')">{{ c.id }}</button>
         {% endfor %}
       </div>
       <div class="row" style="margin-top:14px">
@@ -126,7 +127,7 @@
   </div>
 
   {% if error %}
-    <div class="msg err"><b>ERROR:</b> {{ error }}</div>
+    <div class="msg err"><b>{{ error if error.startswith('ERROR:') else 'ERROR: ' ~ error }}</b></div>
   {% endif %}
 
   {% if case_id and error is none %}
@@ -152,7 +153,7 @@
     {% if case.note %}<div class="note">{{ case.note }}</div>{% endif %}
   </div>
 
-  {% if values is defined and values is not none %}
+  {% if status is defined %}
   <div class="two">
     <div class="card">
       <p class="kicker">04 / EQUATIONS &amp; SUBSTITUTION</p>
@@ -191,8 +192,15 @@ Roots  : {{ roots_text }}</pre>
   const DEVICE_LABELS = {{ device_labels | tojson }};
   let timer = null;
 
+  function submitPreset(presetId) {
+    document.getElementById('preset-input').value = presetId;
+    document.querySelectorAll('[data-param]').forEach(el => el.disabled = true);
+    document.getElementById('analyzer').submit();
+  }
+
   function submitCase() {
     // ใช้ค่าตั้งต้นของเคสใหม่ ไม่นำ override ของเคสเดิมที่อาจขัดแย้งมาใช้
+    document.getElementById('preset-input').value = '';
     document.querySelectorAll('[data-param]').forEach(el => el.disabled = true);
     document.getElementById('analyzer').submit();
   }
@@ -212,19 +220,29 @@ Roots  : {{ roots_text }}</pre>
 
   function scheduleSubmit() {
     clearTimeout(timer);
-    timer = setTimeout(() => document.getElementById('analyzer').submit(), 400);
+    timer = setTimeout(() => {
+      document.getElementById('preset-input').value = '';
+      document.getElementById('analyzer').submit();
+    }, 600);
   }
 
   const slider = document.getElementById('sens-slider');
   if (slider) {
+    const unit = '{{ sensitivity.unit if sensitivity else "" }}';
+    const field = '{{ sensitivity.field if sensitivity else "" }}';
+    const input = document.getElementById('in-' + field);
     slider.addEventListener('input', () => {
-      const unit = '{{ sensitivity.unit if sensitivity else "" }}';
-      const field = '{{ sensitivity.field if sensitivity else "" }}';
-      const input = document.getElementById('in-' + field);
       if (input) {
         input.value = slider.value + unit;
         document.getElementById('sens-readout').textContent = '(' + slider.value + ' ' + unit + ')';
-        scheduleSubmit();
+      }
+    });
+    slider.addEventListener('change', () => {
+      if (input) {
+        input.value = slider.value + unit;
+        document.getElementById('sens-readout').textContent = '(' + slider.value + ' ' + unit + ')';
+        document.getElementById('preset-input').value = '';
+        document.getElementById('analyzer').submit();
       }
     });
   }

@@ -87,7 +87,7 @@ py src/main.py transfer --idss 8mA --vp 4V --vgs-min -4V --vgs-max 0V --step 1V 
 
 ## Scope & engine
 - Unified solver: `src/qpoint.py` → `solve_qpoint(case_id, overrides)`, ใช้ทั้ง CLI (`analyze`) และ Web UI (`web_app.py`)
-- ทดสอบอัตโนมัติ: `py -m unittest discover -s tests -v` (9 tests ผ่าน)
+- ทดสอบอัตโนมัติ: `py -m unittest discover -s tests -v` (12 tests ผ่าน)
 - ตรวจครบ 9 เคส: `py src/main.py validate-lab6`
 
 ## Equation consistency — ตัวอย่างตรวจด้วยมือ 3 ตระกูล
@@ -130,7 +130,7 @@ EE01 (`VGG=−2V`) และ EE05 (`RS=0.2kΩ`) เป็นชุดค่า�
 
 | การเปลี่ยน | ผลที่สังเกตได้ | เหตุผลทางวงจร |
 |---|---|---|
-| EE02 เพิ่ม `RS` (1 → 1.5 kΩ) | Bias Line ชันขึ้น, `IDQ` ลดลง, `VGSQ` เป็นลบมากขึ้น | `VGS = −ID·RS` |
+| EE02 เพิ่ม `RS` (1 → 1.5 kΩ) | ความชัน `|ΔID/ΔVGS| = 1/RS` ลดลง (เส้น Bias แบนลง), `IDQ` ลดลง, `VGSQ` เป็นลบมากขึ้น | `VGS = −ID·RS` |
 | EE07 ลด `VG` (4 → 1 V) | เปลี่ยนจาก `IDQ=4 mA` เป็น **CUTOFF** (`ID=0, VDS=15 V`) | `VG ≤ VT = 2 V` |
 | EE09 เปลี่ยน `RG` (10 → 500 kΩ) | `IDQ, VGSQ, VDSQ` ไม่เปลี่ยน | `IG ≈ 0` → ไม่มี voltage drop บน `RG` |
 
@@ -149,3 +149,22 @@ EE01 (`VGG=−2V`) และ EE05 (`RS=0.2kΩ`) เป็นชุดค่า�
 - Schematic SVG แยกสัญลักษณ์ JFET (ลูกศร Gate เข้าช่อง) กับ MOSFET (ฉนวน Gate, channel ทึบสำหรับ d-MOSFET / ประสำหรับ e-MOSFET) และวาง `RG, RD, RS, R1, R2` ตามวงจรจริง
 - เมื่อ Status เป็น WARNING ทั้งสองกราฟจะไม่แสดงจุด Q และแสดงข้อความเตือนแทน
 - Web UI: `py src/web_app.py` → `http://127.0.0.1:5000` เลือก EE01–EE09 หรือ Device+Bias ได้ ปรับพารามิเตอร์/สไลเดอร์แล้วผลอัปเดตทันที
+- การแก้ไขที่ตรวจสอบเพิ่มเติม:
+  - ปุ่ม preset `EE01–EE09` ส่งค่า `preset` ผ่าน hidden input `preset-input` ไม่ถูก `form.submit()` ตัดทิ้ง
+  - เมื่อสถานะเป็น `WARNING` หน้าเว็บยังแสดงสมการ Schematic และกราฟพร้อมกล่องเตือน (โดยไม่แสดงการ์ดค่า `IDQ/VGSQ/VDSQ` เป็นคำตอบที่ยืนยันแล้ว)
+  - ปรับแกน X ของกราฟ Transfer ให้เห็นจุด `CUTOFF` / เส้น Bias กรณี `WARNING` (เช่น `EE07` ที่ `VG=1V`, `EE01` ที่ `VG=+1V`) และปรับแกน Y ของ `EE09` ไม่ให้ปลายกราฟ Square-law บีบจุด Q ติดแกนล่าง
+  - เพิ่มจุด `(VT, 0)` บนเส้น Transfer ของ e-MOSFET และแก้สายต่อ/ตำแหน่งป้าย `RG` ใน Schematic SVG ของ `EE09` รวมถึงปลายลูกศร JFET/MOSFET
+  - แก้ข้อความซ้ำ `ERROR: ERROR:` เมื่อกรอกอินพุตผิดรูปแบบ
+
+## คำตอบสรุปการเรียนรู้ (Lab 06)
+
+1. **จุดตัด Transfer Characteristic กับ Bias Line ให้ผลทางวิศวกรรมอะไร?**
+   ให้จุดทำงาน DC (`VGSQ, IDQ`) ซึ่งเป็นค่าเดียวที่สอดคล้องพร้อมกันทั้งสมการอุปกรณ์ (Shockley หรือ Square-law) และสมการวงจรไบอัส จากนั้นจึงนำ `IDQ` ไปหาตำแหน่งบน DC Drain Load Line เพื่อได้ `VDSQ`
+2. **เหตุใด e-MOSFET ต้องพิจารณา `VT` และวงจร Gate Bias ต่างจาก JFET?**
+   e-MOSFET เป็นอุปกรณ์ Normally-off ที่ไม่นำกระแสจนกว่า `VGS > VT` จึงต้องใช้ Gate Bias ที่เป็นบวกสูงกว่า `VT` (เช่น Fixed, Voltage-Divider หรือ Drain-to-Gate Feedback) และไม่ใช้ Self-Bias แบบ Gate ลงกราวด์เหมือน JFET ซึ่งเป็น Normally-on (`VP < 0`, ทำงานที่ `VP ≤ VGS ≤ 0`)
+3. **การเปลี่ยน `RS` ส่งผลต่อเส้น Bias และ Q อย่างไร?**
+   ใน Self-Bias และ Voltage-Divider (`VGS = VG − ID·RS`) เมื่อเพิ่ม `RS` ความชันของเส้น Bias บนกราฟ `ID–VGS` จะแบนลง/ค่า `ID` ที่แกนตั้งลดลง (ทำให้ `VGS` เปลี่ยนไปทางลบมากขึ้นต่อกระแสเท่าเดิม) จึงได้ `IDQ` ลดลงและ `VGSQ` เป็นลบมากขึ้น (สำหรับ JFET) หรือลดลงใกล้ `VT` (สำหรับ e-MOSFET)
+4. **Feedback Bias และ Self-Bias ต่างกันอย่างไรในการกำหนด `VGS`?**
+   Self-Bias ใช้ตัวต้านทานที่ขา Source (`RS`) กับ Gate อ้างกราวด์ ทำให้ `VGS = −ID·RS` (ต้องเป็นลบ จึงเหมาะกับ JFET/d-MOSFET) ส่วน Drain-to-Gate Feedback ต่อ Gate เข้ากับ Drain ผ่าน `RG` (`IG ≈ 0`) ทำให้ `VG ≈ VD = VDD − ID·RD` และได้ `VGS = VDD − ID·(RD+RS)` ซึ่งเป็นบวกและเหมาะกับ e-MOSFET
+5. **เพราะเหตุใดผล Q จากสมการเดียวอาจไม่ใช่ Q ที่ใช้งานได้จริง?**
+   เพราะสมการกำลังสองอาจให้สองรากโดยมีรากหนึ่งอยู่นอกช่วงทางฟิสิกส์ (เช่น `VGS < VP`, `VGS ≤ VT` หรือ `JFET VGS > 0`) หรือแม้รากอยู่ในช่วงอุปกรณ์ก็อาจไม่ผ่านเงื่อนไข Saturation (`VDS ≥ VGS − VP` หรือ `VDS ≥ VGS − VT`) เช่นเมื่อ `VDD` ต่ำเกินไป จึงต้องตรวจทั้ง Physical Root, Node Voltages และ Operating Region ทุกครั้ง
