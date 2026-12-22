@@ -33,7 +33,7 @@ py -m pip install -r requirements.txt
 ```powershell
 py src/web_app.py
 ```
-เปิด `http://127.0.0.1:5000` เลือกปุ่ม `EE01`–`EE09` หรือเลือก Device + Bias แล้วปรับพารามิเตอร์/สไลเดอร์
+เปิด `http://127.0.0.1:5001` เลือกปุ่ม `EE01`–`EE09` หรือเลือก Device + Bias แล้วปรับพารามิเตอร์/สไลเดอร์
 
 ## Run — CLI Lab 06
 

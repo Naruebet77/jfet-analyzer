@@ -148,7 +148,7 @@ EE01 (`VGG=−2V`) และ EE05 (`RS=0.2kΩ`) เป็นชุดค่า�
 - กราฟ B: `DC Drain Load Line` บนแกน `VDS–ID` มีจุด Q ตรง `(VDSQ, IDQ)`
 - Schematic SVG แยกสัญลักษณ์ JFET (ลูกศร Gate เข้าช่อง) กับ MOSFET (ฉนวน Gate, channel ทึบสำหรับ d-MOSFET / ประสำหรับ e-MOSFET) และวาง `RG, RD, RS, R1, R2` ตามวงจรจริง
 - เมื่อ Status เป็น WARNING ทั้งสองกราฟจะไม่แสดงจุด Q และแสดงข้อความเตือนแทน
-- Web UI: `py src/web_app.py` → `http://127.0.0.1:5000` เลือก EE01–EE09 หรือ Device+Bias ได้ ปรับพารามิเตอร์/สไลเดอร์แล้วผลอัปเดตทันที
+- Web UI: `py src/web_app.py` → `http://127.0.0.1:5001` เลือก EE01–EE09 หรือ Device+Bias ได้ ปรับพารามิเตอร์/สไลเดอร์แล้วผลอัปเดตทันที
 - การแก้ไขที่ตรวจสอบเพิ่มเติม:
   - ปุ่ม preset `EE01–EE09` ส่งค่า `preset` ผ่าน hidden input `preset-input` ไม่ถูก `form.submit()` ตัดทิ้ง
   - เมื่อสถานะเป็น `WARNING` หน้าเว็บยังแสดงสมการ Schematic และกราฟพร้อมกล่องเตือน (โดยไม่แสดงการ์ดค่า `IDQ/VGSQ/VDSQ` เป็นคำตอบที่ยืนยันแล้ว)
