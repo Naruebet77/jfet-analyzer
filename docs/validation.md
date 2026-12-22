@@ -76,7 +76,76 @@ py src/main.py self-bias --idss 8mA --vp -4V --vdd 6V --rd 2kOhm --rs 1kOhm
 py src/main.py transfer --idss 8mA --vp 4V --vgs-min -4V --vgs-max 0V --step 1V --no-plot
 ```
 
-## Conclusion
+## Conclusion (Lab 05)
 - Transfer calculations match Shockley manual results for tested cases.
 - Self-bias solver returns the physically valid root (`-2V`, not `-8V`) and checks saturation.
 - Invalid input and out-of-model conditions are reported as `ERROR`/`WARNING` (not false success).
+
+---
+
+# Lab 06 Validation — FET Bias & Q-Point Analyzer
+
+## Scope & engine
+- Unified solver: `src/qpoint.py` → `solve_qpoint(case_id, overrides)`, ใช้ทั้ง CLI (`analyze`) และ Web UI (`web_app.py`)
+- ทดสอบอัตโนมัติ: `py -m unittest discover -s tests -v` (9 tests ผ่าน)
+- ตรวจครบ 9 เคส: `py src/main.py validate-lab6`
+
+## Equation consistency — ตัวอย่างตรวจด้วยมือ 3 ตระกูล
+
+### 1) JFET · EE02 Self-Bias (`VDD=15V, RD=2kΩ, RS=1kΩ, IDSS=8mA, VP=−4V`)
+- Bias: `VGS = −ID·RS = −ID` (เมื่อ ID เป็น mA)
+- Shockley: `ID = 8(1 − VGS/(−4))² = 8(1 + VGS/4)²`
+- แทนได้ `VGS² + 10VGS + 16 = 0` → ราก `VGS = −2 V` หรือ `−8 V`
+- คัดราก: `−8 V < VP = −4 V` ใช้ไม่ได้ → **VGSQ = −2 V, IDQ = 2 mA**
+- `VDSQ = 15 − 2(2+1) = 9 V`; ตรวจ `VDS ≥ VGS−VP` → `9 ≥ 2` PASS
+
+### 2) d-MOSFET · EE04 Fixed Bias (`VDD=15V, RD=0.5kΩ, RS=0, VG=+1V, IDSS=8mA, VP=−4V`)
+- `VGS = VG = +1 V` (อนุญาตเพราะ d-MOSFET มีฉนวน Gate ไม่ใช่ PN reverse-biased)
+- `ID = 8(1 − 1/(−4))² = 8(1.25)² = 12.5 mA`
+- `VDSQ = 15 − 12.5(0.5) = 8.75 V`; ตรวจ `VDS ≥ VGS−VP = 1+4 = 5 V` → `8.75 ≥ 5` PASS
+
+### 3) e-MOSFET · EE09 Drain-to-Gate Feedback (`VDD=12V, RD=2kΩ, RS=0, VT=2V, K=1mA/V², IG≈0`)
+- `VG ≈ VD = 12 − 2·ID(mA)` → `VGS = 12 − 2·ID`
+- Square-law: `ID = (VGS − 2)²` → แทน `VGS = 12 − 2ID` ได้ `4ID² − 41ID + 100 = 0`
+- ราก `ID = 4 mA` หรือ `6.25 mA`; `ID=6.25` ให้ `VGS = −0.5 V < VT` → ตัดออก
+- **IDQ = 4 mA, VGSQ = 4 V, VDSQ = 4 V**; ตรวจ `VDS ≥ VGS−VT = 2 V` → PASS
+
+## Coverage — ผลจริงจาก `py src/main.py validate-lab6`
+
+| Case | Device / Bias | IDQ | VGSQ | VDSQ | Status |
+|---|---|---:|---:|---:|---|
+| EE01 | JFET Fixed | 2 mA | −2 V | 11 V | MODEL_VALID |
+| EE02 | JFET Self | 2 mA | −2 V | 9 V | MODEL_VALID |
+| EE03 | JFET Divider | 4.12702 mA | −1.12702 V | 6.74597 V | MODEL_VALID |
+| EE04 | d-MOSFET Fixed | 12.5 mA | 1 V | 8.75 V | MODEL_VALID |
+| EE05 | d-MOSFET Self | 4.68871 mA | −0.937742 V | 11.7179 V | MODEL_VALID |
+| EE06 | d-MOSFET Divider | 11.266 mA | 0.746794 V | 7.11378 V | MODEL_VALID |
+| EE07 | e-MOSFET Fixed | 4 mA | 4 V | 7 V | MODEL_VALID |
+| EE08 | e-MOSFET Divider | 2 mA | 4 V | 10 V | MODEL_VALID |
+| EE09 | e-MOSFET Feedback | 4 mA | 4 V | 4 V | MODEL_VALID |
+
+EE01 (`VGG=−2V`) และ EE05 (`RS=0.2kΩ`) เป็นชุดค่าที่นักศึกษาเลือกเอง โดยเลือกให้ `VGS` อยู่ในช่วงแบบจำลองและผ่าน saturation
+
+## Sensitivity (ทดสอบการเปลี่ยนพารามิเตอร์แล้ว Q/กราฟเปลี่ยน)
+
+| การเปลี่ยน | ผลที่สังเกตได้ | เหตุผลทางวงจร |
+|---|---|---|
+| EE02 เพิ่ม `RS` (1 → 1.5 kΩ) | Bias Line ชันขึ้น, `IDQ` ลดลง, `VGSQ` เป็นลบมากขึ้น | `VGS = −ID·RS` |
+| EE07 ลด `VG` (4 → 1 V) | เปลี่ยนจาก `IDQ=4 mA` เป็น **CUTOFF** (`ID=0, VDS=15 V`) | `VG ≤ VT = 2 V` |
+| EE09 เปลี่ยน `RG` (10 → 500 kΩ) | `IDQ, VGSQ, VDSQ` ไม่เปลี่ยน | `IG ≈ 0` → ไม่มี voltage drop บน `RG` |
+
+## Model limits / Warning (ต้องไม่ยืนยัน Q-point)
+
+| คำสั่ง | ผล | เหตุผล |
+|---|---|---|
+| `py src/main.py analyze --case EE02 --vdd 6V` | `WARNING / MODEL NOT APPLICABLE` | `VDS = 0 V < VGS−VP = 2 V` ไม่ผ่าน saturation จึงไม่แสดงตัวเลขเป็น Q |
+| `py src/main.py analyze --case EE07 --vg 1V` | `CUTOFF` | `VGS = 1 V ≤ VT = 2 V` |
+| `py src/main.py analyze --case EE01 --vg 1V` | `WARNING / MODEL NOT APPLICABLE` | JFET Gate ถูก forward-bias (`VGS > 0`) ใช้ Shockley ไม่ได้ |
+| `py src/main.py analyze --case EE02 --vp 4V` | `ERROR` (exit 2) | `VP` ต้องเป็นลบสำหรับ N-channel |
+
+## Graphical & UI checks
+- กราฟ A: `Transfer × Bias Line` บนแกน `VGS–ID` มีจุด Q ตรง `(VGSQ, IDQ)` ที่คำนวณได้
+- กราฟ B: `DC Drain Load Line` บนแกน `VDS–ID` มีจุด Q ตรง `(VDSQ, IDQ)`
+- Schematic SVG แยกสัญลักษณ์ JFET (ลูกศร Gate เข้าช่อง) กับ MOSFET (ฉนวน Gate, channel ทึบสำหรับ d-MOSFET / ประสำหรับ e-MOSFET) และวาง `RG, RD, RS, R1, R2` ตามวงจรจริง
+- เมื่อ Status เป็น WARNING ทั้งสองกราฟจะไม่แสดงจุด Q และแสดงข้อความเตือนแทน
+- Web UI: `py src/web_app.py` → `http://127.0.0.1:5000` เลือก EE01–EE09 หรือ Device+Bias ได้ ปรับพารามิเตอร์/สไลเดอร์แล้วผลอัปเดตทันที

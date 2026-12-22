@@ -1,123 +1,208 @@
+"""Flask Web UI for Lab 06: FET Bias & Q-Point Analyzer.
+
+Uses the same qpoint.solve_qpoint() engine as the CLI so numbers, equations,
+status, graphs and schematic always come from one input set (ER-01/ER-03).
+"""
+
 from __future__ import annotations
-
-import io
-import base64
-
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 from flask import Flask, render_template, request
 
-from jfet_model import (
-    InputError,
-    calc_transfer_curve,
-    format_value,
-    parse_value_with_unit,
+from bias_circuits import (
+    BIAS_LABELS,
+    CASES,
+    INPUT_SPECS,
+    parse_parameters,
+    required_fields,
 )
-from self_bias import solve_self_bias
+from fet_devices import DEVICE_LABELS
+from jfet_model import InputError, format_value
+from plotting import render_all_graphs
+from qpoint import STATUS_CUTOFF, STATUS_VALID, QPointResult, solve_qpoint
+from schematic import render_schematic_svg
 
 app = Flask(__name__)
 
+BIAS_TO_CASE = {(c.device, c.bias): cid for cid, c in CASES.items()}
+DEVICE_BIASES = {
+    dev: list(dict.fromkeys(c.bias for c in CASES.values() if c.device == dev))
+    for dev in DEVICE_LABELS
+}
 
-def _get(form, key: str, default: str = "") -> str:
-    return form.get(key, default).strip()
+# Interactive sensitivity control per case: (field, min, max, step, unit)
+SENSITIVITY: dict[str, tuple[str, float, float, float, str]] = {
+    "EE01": ("vg", -4.0, 0.0, 0.25, "V"),
+    "EE02": ("rs", 0.1, 2.0, 0.1, "kOhm"),
+    "EE03": ("rs", 0.1, 2.0, 0.1, "kOhm"),
+    "EE04": ("vg", -4.0, 3.0, 0.25, "V"),
+    "EE05": ("rs", 0.05, 1.0, 0.05, "kOhm"),
+    "EE06": ("rs", 0.05, 1.0, 0.05, "kOhm"),
+    "EE07": ("vg", 0.0, 6.0, 0.25, "V"),
+    "EE08": ("rs", 0.05, 1.5, 0.05, "kOhm"),
+    "EE09": ("rd", 0.5, 4.0, 0.25, "kOhm"),
+}
+
+UNIT_HINTS = {
+    "vdd": "V", "vg": "V", "vp": "V (ลบ)", "vt": "V (บวก)",
+    "rd": "ohm / kOhm", "rs": "ohm / kOhm", "rg": "ohm / kOhm",
+    "r1": "ohm / kOhm", "r2": "ohm / kOhm",
+    "idss": "mA / A", "k": "mA/V2",
+}
 
 
-def _plot_transfer_png(curve: list[dict[str, float]], idss_a: float, vp_v: float) -> str:
-    vgs_vals = [p["vgs_v"] for p in curve]
-    id_ma_vals = [p["id_a"] * 1000 for p in curve]
+def _display_param(key: str, value_si: float) -> str:
+    if key == "idss":
+        return format_value(value_si, "mA")
+    if key in ("rd", "rs", "rg", "r1", "r2"):
+        return format_value(value_si, "kOhm")
+    if key == "k":
+        return format_value(value_si, "mA/V2")
+    return format_value(value_si, "V")
 
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    ax.plot(vgs_vals, id_ma_vals, marker="o", linewidth=1.5)
-    ax.set_title("N-channel JFET Transfer Characteristic (Shockley)")
-    ax.set_xlabel("VGS (V)")
-    ax.set_ylabel("ID (mA)")
-    ax.grid(True, alpha=0.3)
-    ax.set_xlim(min(vgs_vals + [vp_v]), max(vgs_vals + [0.0]))
-    ax.set_ylim(bottom=0)
-    ax.text(0.02, 0.95, f"IDSS={idss_a * 1000:.6g} mA, VP={vp_v:.6g} V",
-            transform=ax.transAxes, va="top")
-    fig.tight_layout()
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=140)
-    plt.close(fig)
-    buf.seek(0)
-    return base64.b64encode(buf.read()).decode("ascii")
+
+def _resolve_case(form) -> tuple[str, dict[str, str]]:
+    preset = form.get("preset", "").strip()
+    if preset in CASES:
+        return preset, dict(CASES[preset].defaults)
+
+    dev = form.get("device", "").strip()
+    bias = form.get("bias", "").strip()
+    case_id = BIAS_TO_CASE.get((dev, bias))
+    if case_id is None:
+        candidate = form.get("case", "").strip()
+        case_id = candidate if candidate in CASES else "EE02"
+
+    raw = dict(CASES[case_id].defaults)
+    for key in INPUT_SPECS:
+        val = form.get(key, "").strip()
+        if val:
+            raw[key] = val
+    return case_id, raw
+
+
+def _format_result(result: QPointResult, case_id: str, raw: dict[str, str]) -> dict:
+    case = CASES[case_id]
+    sens_field, sens_min, sens_max, sens_step, sens_unit = SENSITIVITY[case_id]
+    sens_label, _ = INPUT_SPECS[sens_field]
+    sens_value = result.parameters.get(sens_field, sens_min)
+    if sens_unit == "kOhm":
+        sens_value /= 1000.0
+
+    fields = []
+    req = required_fields(case)
+    for key, (label, _) in INPUT_SPECS.items():
+        fields.append({
+            "key": key,
+            "label": label,
+            "value": raw.get(key, case.defaults.get(key, "")),
+            "hint": UNIT_HINTS[key],
+            "required": key in req,
+        })
+
+    values = None
+    if result.confirmed:
+        values = {
+            "idq": format_value(result.idq_a, "mA"),
+            "vgsq": format_value(result.vgsq_v, "V"),
+            "vdsq": format_value(result.vdsq_v, "V"),
+            "vg": format_value(result.vg_v, "V"),
+            "vs": format_value(result.vs_v, "V"),
+            "vd": format_value(result.vd_v, "V"),
+        }
+
+    return {
+        "case_id": case_id,
+        "case": case,
+        "device": case.device,
+        "bias": case.bias,
+        "device_label": DEVICE_LABELS[case.device],
+        "bias_label": BIAS_LABELS[case.bias],
+        "status": result.status,
+        "status_class": (
+            "ok" if result.status == STATUS_VALID
+            else ("cutoff" if result.status == STATUS_CUTOFF else "warn")
+        ),
+        "confirmed": result.confirmed,
+        "message": result.message,
+        "region_check": result.region_check,
+        "diagnostic": result.diagnostic,
+        "device_equation": result.device_equation,
+        "bias_equation": result.bias_equation,
+        "substitution": result.substitution,
+        "quadratic_text": result.quadratic_text,
+        "roots_text": result.roots_text,
+        "values": values,
+        "input_summary": ", ".join(
+            f"{INPUT_SPECS[k][0]} = {_display_param(k, result.parameters[k])}"
+            for k in req
+        ),
+        "fields": fields,
+        "graphs": render_all_graphs(result),
+        "schematic_svg": render_schematic_svg(result, case),
+        "sensitivity": {
+            "field": sens_field,
+            "label": sens_label,
+            "min": sens_min,
+            "max": sens_max,
+            "step": sens_step,
+            "unit": sens_unit,
+            "value_display": sens_value,
+        },
+    }
 
 
 @app.route("/", methods=["GET", "POST"])
 def index():
-    context = {
-        "transfer": None,
-        "transfer_error": None,
-        "bias": None,
-        "bias_error": None,
-        "form": {
-            "idss": "8mA",
-            "vp": "-4V",
-            "vgs_min": "-4V",
-            "vgs_max": "0V",
-            "step": "0.5V",
-            "vdd": "15V",
-            "rd": "2kOhm",
-            "rs": "1kOhm",
-        },
-    }
-
+    case_id, raw = (None, None)
     if request.method == "POST":
-        action = request.form.get("action")
-        for k in context["form"]:
-            context["form"][k] = _get(request.form, k, context["form"][k])
+        case_id, raw = _resolve_case(request.form)
 
-        if action == "transfer":
-            try:
-                idss_a = parse_value_with_unit(context["form"]["idss"], "IDSS", {"A", "mA"})
-                vp_v = parse_value_with_unit(context["form"]["vp"], "VP", {"V"})
-                vgs_min_v = parse_value_with_unit(context["form"]["vgs_min"], "VGS_min", {"V"})
-                vgs_max_v = parse_value_with_unit(context["form"]["vgs_max"], "VGS_max", {"V"})
-                step_v = parse_value_with_unit(context["form"]["step"], "step", {"V"})
-                curve = calc_transfer_curve(idss_a, vp_v, vgs_min_v, vgs_max_v, step_v)
-                context["transfer"] = {
-                    "rows": [
-                        {"vgs_v": f"{p['vgs_v']:.6g}", "id_ma": f"{p['id_a'] * 1000:.6g}"}
-                        for p in curve
-                    ],
-                    "plot_png": _plot_transfer_png(curve, idss_a, vp_v),
-                    "summary": f"IDSS={format_value(idss_a,'mA')}, VP={format_value(vp_v,'V')}, range={format_value(vgs_min_v,'V')} to {format_value(vgs_max_v,'V')} step {format_value(step_v,'V')}",
+    if case_id is None:
+        # GET: defaults for EE02 (JFET Self-Bias)
+        case_id = "EE02"
+        raw = dict(CASES[case_id].defaults)
+
+    try:
+        result = solve_qpoint(case_id, raw)
+        context = _format_result(result, case_id, raw)
+        context["error"] = None
+    except InputError as exc:
+        context = {
+            "case_id": case_id,
+            "case": CASES[case_id],
+            "device": CASES[case_id].device,
+            "bias": CASES[case_id].bias,
+            "device_label": DEVICE_LABELS[CASES[case_id].device],
+            "bias_label": BIAS_LABELS[CASES[case_id].bias],
+            "error": str(exc),
+            "fields": [
+                {
+                    "key": key,
+                    "label": label,
+                    "value": raw.get(key, CASES[case_id].defaults.get(key, "")),
+                    "hint": UNIT_HINTS[key],
+                    "required": key in required_fields(CASES[case_id]),
                 }
-            except InputError as e:
-                context["transfer_error"] = str(e)
-            except Exception as e:
-                context["transfer_error"] = f"ERROR: {e}"
+                for key, (label, _) in INPUT_SPECS.items()
+            ],
+            "sensitivity": None,
+            "values": None,
+        }
 
-        elif action == "self_bias":
-            try:
-                idss_a = parse_value_with_unit(context["form"]["idss"], "IDSS", {"A", "mA"})
-                vp_v = parse_value_with_unit(context["form"]["vp"], "VP", {"V"})
-                vdd_v = parse_value_with_unit(context["form"]["vdd"], "VDD", {"V"})
-                rd_ohm = parse_value_with_unit(context["form"]["rd"], "RD", {"ohm", "kOhm"})
-                rs_ohm = parse_value_with_unit(context["form"]["rs"], "RS", {"ohm", "kOhm"})
-                result = solve_self_bias(vdd_v, rd_ohm, rs_ohm, idss_a, vp_v)
-                context["bias"] = {
-                    "status": result.status,
-                    "message": result.message,
-                    "idq": format_value(result.idq_a, "mA") if result.idq_a == result.idq_a else "N/A",
-                    "vgsq": format_value(result.vgsq_v, "V") if result.vgsq_v == result.vgsq_v else "N/A",
-                    "vdsq": format_value(result.vdsq_v, "V") if result.vdsq_v == result.vdsq_v else "N/A",
-                    "check": (
-                        f"VDS >= VGS-VP ? {format_value(result.vdsq_v,'V')} >= {format_value(result.vgsq_v - vp_v,'V')}"
-                        if result.vgsq_v == result.vgsq_v else "-"
-                    ),
-                }
-            except InputError as e:
-                context["bias_error"] = str(e)
-            except Exception as e:
-                context["bias_error"] = f"ERROR: {e}"
-
+    context["cases"] = [
+        {"id": cid, "device": c.device, "bias": c.bias, "note": c.note}
+        for cid, c in CASES.items()
+    ]
+    context["device_options"] = list(DEVICE_LABELS)
+    context["device_labels"] = DEVICE_LABELS
+    context["bias_options"] = {}
+    for dev, biases in DEVICE_BIASES.items():
+        context["bias_options"][dev] = [
+            {"value": b, "label": BIAS_LABELS[b], "case": BIAS_TO_CASE[(dev, b)]}
+            for b in biases
+        ]
     return render_template("index.html", **context)
 
 
 if __name__ == "__main__":
-    # Local dev server
     app.run(host="127.0.0.1", port=5000, debug=False)

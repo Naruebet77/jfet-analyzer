@@ -12,6 +12,23 @@ SUPPORTED_UNITS = {
     "v": 1.0,
     "ohm": 1.0,
     "kohm": 1000.0,
+    # e-MOSFET transconductance parameter K (A/V^2 or mA/V^2)
+    "a/v2": 1.0,
+    "a/v^2": 1.0,
+    "ma/v2": 0.001,
+    "ma/v^2": 0.001,
+}
+
+CANONICAL_UNITS = {
+    "a": "A",
+    "ma": "mA",
+    "v": "V",
+    "ohm": "ohm",
+    "kohm": "kOhm",
+    "a/v2": "A/V2",
+    "a/v^2": "A/V2",
+    "ma/v2": "mA/V2",
+    "ma/v^2": "mA/V2",
 }
 
 
@@ -22,7 +39,7 @@ class InputError(ValueError):
 def parse_value_with_unit(text: str, quantity_name: str, allowed_units: set[str]) -> float:
     """Parse a value+unit string (e.g. 8mA, -4V, 2kOhm) into SI units."""
     raw = text.strip().replace(" ", "")
-    match = re.fullmatch(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([A-Za-z]+)", raw)
+    match = re.fullmatch(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([A-Za-z][A-Za-z0-9^/]*)", raw)
     if not match:
         raise InputError(
             f"ERROR: {quantity_name} must be value+unit (examples: 8mA, -4V, 2kOhm). Got '{text}'"
@@ -36,13 +53,7 @@ def parse_value_with_unit(text: str, quantity_name: str, allowed_units: set[str]
         raise InputError(f"ERROR: unsupported unit '{unit_raw}' for {quantity_name}")
 
     # Normalize accepted display forms.
-    canonical = {
-        "a": "A",
-        "ma": "mA",
-        "v": "V",
-        "ohm": "ohm",
-        "kohm": "kOhm",
-    }[unit_key]
+    canonical = CANONICAL_UNITS[unit_key]
     if canonical.lower() not in {u.lower() for u in allowed_units}:
         allowed = ", ".join(sorted(allowed_units))
         raise InputError(
@@ -65,6 +76,10 @@ def format_value(value_si: float, unit: str) -> str:
         return f"{value_si / 1000:.6g} kOhm"
     if unit_lower == "ohm":
         return f"{value_si:.6g} ohm"
+    if unit_lower in {"ma/v2", "ma/v^2"}:
+        return f"{value_si * 1000:.6g} mA/V²"
+    if unit_lower in {"a/v2", "a/v^2"}:
+        return f"{value_si:.6g} A/V²"
     return f"{value_si:.6g} {unit}"
 
 

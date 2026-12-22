@@ -21,6 +21,9 @@ from jfet_model import (
     validate_jfet_params,
 )
 from self_bias import solve_self_bias
+from bias_circuits import BIAS_LABELS, CASES, INPUT_SPECS, required_fields
+from fet_devices import DEVICE_LABELS
+from qpoint import STATUS_VALID, solve_qpoint
 
 
 def _parse_arg_value(text: str, name: str, allowed_units: set[str]) -> float:
@@ -148,6 +151,77 @@ def run_demo(_: argparse.Namespace) -> int:
     return 0
 
 
+def run_analyze(args: argparse.Namespace) -> int:
+    overrides = {
+        key: getattr(args, key)
+        for key in INPUT_SPECS
+        if getattr(args, key, None) is not None
+    }
+    result = solve_qpoint(args.case, overrides)
+    case = CASES[args.case]
+
+    print(f"Lab 06 · {result.case_id} — {DEVICE_LABELS[result.device]} · {BIAS_LABELS[result.bias]}")
+    if case.note:
+        print(f"  Note    = {case.note}")
+    print("Input (parsed SI → display units):")
+    for key in required_fields(case):
+        label, _ = INPUT_SPECS[key]
+        value = result.parameters[key]
+        if key == "idss":
+            shown = format_value(value, "mA")
+        elif key in ("rd", "rs", "rg", "r1", "r2"):
+            shown = format_value(value, "kOhm")
+        elif key == "k":
+            shown = format_value(value, "mA/V2")
+        else:
+            shown = format_value(value, "V")
+        print(f"  {label:<18} = {shown}")
+
+    print("\nEquations:")
+    print(f"  Device  : {result.device_equation}")
+    print(f"  Bias    : {result.bias_equation}")
+    print(f"  Subst.  : {result.substitution}")
+    print(f"  Solve   : {result.quadratic_text}")
+    print(f"  Roots   : {result.roots_text}")
+
+    print(f"\nStatus  = {result.status}")
+    print(f"  {result.message}")
+    print(f"  Region  : {result.region_check}")
+    if result.is_valid_conduction or result.status == "CUTOFF":
+        print("\nQ-point:")
+        print(f"  IDQ  = {format_value(result.idq_a, 'mA')}")
+        print(f"  VGSQ = {format_value(result.vgsq_v, 'V')}")
+        print(f"  VDSQ = {format_value(result.vdsq_v, 'V')}")
+        print(f"  VG   = {format_value(result.vg_v, 'V')}")
+        print(f"  VS   = {format_value(result.vs_v, 'V')}")
+        print(f"  VD   = {format_value(result.vd_v, 'V')}")
+    else:
+        print("\nQ-point: NOT CONFIRMED (ไม่แสดงค่าเป็นคำตอบที่ใช้ได้)")
+        if result.diagnostic:
+            print(f"  Diagnostic: {result.diagnostic}")
+    return 0 if result.confirmed else 1
+
+
+def run_validate_lab6(_: argparse.Namespace) -> int:
+    print("Lab 06 Coverage Check · EE01–EE09")
+    print(f"{'Case':<6} {'Status':<32} {'IDQ':>12} {'VGSQ':>10} {'VDSQ':>10}  Note")
+    print("-" * 100)
+    all_ok = True
+    for case_id in CASES:
+        r = solve_qpoint(case_id)
+        if r.confirmed:
+            idq, vgsq, vdsq = (
+                format_value(r.idq_a, "mA"),
+                format_value(r.vgsq_v, "V"),
+                format_value(r.vdsq_v, "V"),
+            )
+        else:
+            idq = vgsq = vdsq = "N/A"
+            all_ok = False
+        print(f"{case_id:<6} {r.status:<32} {idq:>12} {vgsq:>10} {vdsq:>10}  {r.message[:60]}")
+    return 0 if all_ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="N-channel JFET Transfer & Self-Bias Analyzer (DC)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -171,6 +245,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_demo = sub.add_parser("demo", help="รันเคสตัวอย่าง J1-J5 แบบข้อความ")
     p_demo.set_defaults(func=run_demo)
+
+    p_analyze = sub.add_parser("analyze", help="Lab 06: วิเคราะห์ Q-point ของเคส EE01–EE09")
+    p_analyze.add_argument("--case", required=True, choices=sorted(CASES), help="เช่น EE02")
+    for key, (label, _) in INPUT_SPECS.items():
+        p_analyze.add_argument(f"--{key}", help=f"override {label} แบบค่า+หน่วย")
+    p_analyze.set_defaults(func=run_analyze)
+
+    p_validate = sub.add_parser("validate-lab6", help="Lab 06: ตรวจครบ 9 เคส EE01–EE09")
+    p_validate.set_defaults(func=run_validate_lab6)
 
     return parser
 
